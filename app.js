@@ -6,7 +6,7 @@
 /* Cislo verze: zvednout pri KAZDEM nasazeni. Ukazuje se v hlavicce
    a na prihlasovaci obrazovce, aby slo na telefonu poznat, jestli uz
    dorazila nova verze — bez toho se to nedalo zjistit vubec. */
-const VERZE = '10. 11. 2026 a';   /* MUSI SEDET s obsahem verze.txt — jinak si appka donekonecna hlasi vlastni aktualizaci */
+const VERZE = '10. 11. 2026 b';   /* MUSI SEDET s obsahem verze.txt — jinak si appka donekonecna hlasi vlastni aktualizaci */
 
 'use strict';
 const CFG = window.VRANA_CONFIG;
@@ -707,7 +707,15 @@ function startData() {
      tajnostmi, aby nezustala v pameti pro dalsi prihlaseni jine role. */
   S.poptavky = [];   /* kontakty klientu — po odhlaseni vedeni nesmi zustat v pameti */
   if (role === 'admin') { listen('vyplaty', 'vyplaty', {}); listen('poznamky_osob', 'pozOsob', {}); }
-  if (role === 'admin') listen('poptavky', 'poptavky', {});
+  S.poptavkyNacteno = false; S.dashObsah = null;
+  if (role === 'admin') {
+    listen('poptavky', 'poptavky', { pak: () => { S.poptavkyNacteno = true; popZReportuAuto(); } });
+    /* obsah Denniho reportu — zdroj poptavek z mailu (popZReportuAuto) */
+    S.unsub.push(db.collection('dashboard').doc('content').onSnapshot(d => {
+      try { S.dashObsah = d.exists ? JSON.parse(d.data().json) : null; } catch (e) { S.dashObsah = null; }
+      popZReportuAuto();
+    }, () => {}));
+  }
   if (role === 'admin') { listen('poznamky', 'poznamky', { sort: pzSort }); prevedStarePoznamky(); uklidRosterAdminy(); prevedTajnosti(); prevedKontaktyInvestoru(); setTimeout(prevedPortalDokumenty, 3000); uklidTypySubu(); prevedSazbyNaHistorii(); setTimeout(dorovnejPortaly, 6000); }
   else {
     const pzMid = (S.meAuth && S.meAuth.userDocId) || '__nikdo__';
@@ -6984,7 +6992,7 @@ const POP_STAVY = {
 };
 const POP_AKTIVNI = ['nova', 'prohlidka', 'cn', 'odeslana'];
 const POP_TYPY = ['Malování', 'REKO', 'Částečná reko', 'Vícepráce', 'Elektro', 'Jiné'];
-const POP_ZDROJE = ['Google', 'Web – formulář', 'Stálý zákazník', 'Doporučení', 'Stěhování Vrána', 'Jiné'];
+const POP_ZDROJE = ['Google', 'Web – formulář', 'E-mail', 'Stálý zákazník', 'Doporučení', 'Stěhování Vrána', 'Jiné'];
 const POP_DUVODY = ['Cena', 'Termín', 'Neozval se', 'Vybral jiného dodavatele', 'Rozmyslel si to', 'Jiné'];
 function popVse() { return (S.poptavky || []).filter(p => p.id !== '_citac'); }
 function popAktivni(p) { return POP_AKTIVNI.indexOf(p.stav) >= 0; }
@@ -7024,6 +7032,7 @@ function popKartaHtml(p) {
     <div class="muted" style="font-size:11.5px">${esc([p.typ, p.adresa].filter(Boolean).join(' · '))}</div>
     ${p.cn || p.cena ? `<div class="muted" style="font-size:11.5px">${esc([p.cn, popCena(p)].filter(Boolean).join(' · '))}</div>` : ''}
     ${u ? `<span class="badge ${u.cls}" style="margin-top:4px;white-space:normal">${esc(u.t)}</span>` : ''}
+    ${p.zReportu && p.stav === 'nova' ? '<span class="badge b-int" style="margin-top:4px" title="Zapsáno automaticky z ranního reportu">📧 z mailu</span>' : ''}
   </div>`;
 }
 function pgPoptavky() {
@@ -7036,22 +7045,28 @@ function pgPoptavky() {
   const nevolano = vse.filter(p => p.stav === 'nova' && !p.zImportu && !p.dalsiDo).length;
   const visi = vse.filter(p => { const u = popUpozorneni(p); return p.stav === 'odeslana' && u && u.hori > 0; }).length;
   const uzavrene = !!S.popUzavrene;
-  const tab = S.popView === 'tabulka';
-  const seznam = vse.filter(p => uzavrene ? !popAktivni(p) : popAktivni(p)).sort(uzavrene ? (a, b) => (b.prijato || '').localeCompare(a.prijato || '') || (b.cn || '').localeCompare(a.cn || '') : popRazeni);
+  const evid = S.popView === 'evidence';
+  const tab = S.popView === 'tabulka' || evid;
+  /* Evidence = uplne vsechno na jednom miste, serazene podle cisla CN jako
+     v puvodni tabulce (necislovane nahore, nejnovejsi prvni). */
+  const seznam = evid ? vse.slice().sort((a, b) => (a.cn ? 1 : 0) - (b.cn ? 1 : 0) || (b.cn || '').localeCompare(a.cn || '') || (b.prijato || '').localeCompare(a.prijato || ''))
+    : vse.filter(p => uzavrene ? !popAktivni(p) : popAktivni(p)).sort(uzavrene ? (a, b) => (b.prijato || '').localeCompare(a.prijato || '') || (b.cn || '').localeCompare(a.cn || '') : popRazeni);
   const sloupce = uzavrene ? ['vyhrano', 'prohrano', 'nedela'] : POP_AKTIVNI;
   const board = `<div class="popboard" style="grid-template-columns:repeat(${sloupce.length},minmax(0,1fr))">${sloupce.map(s => {
     const l = seznam.filter(p => p.stav === s);
     return `<div class="popcol"><div class="popcolh"><span>${POP_STAVY[s][1]}</span><span>${l.length}</span></div>
       ${l.map(popKartaHtml).join('') || '<div class="muted" style="font-size:12px;padding:4px 6px">—</div>'}</div>`;
   }).join('')}</div>`;
-  const tabulka = `<div class="card" style="padding:0;overflow-x:auto"><table class="poptab">
-    <tr><th>Jméno</th><th>Typ</th><th>Adresa</th><th>Stav</th><th>Číslo CN</th><th style="text-align:right">Cena CN</th><th>Na řadě</th><th>Zdroj</th><th>Přišla</th></tr>
+  const tabulka = `${evid ? `<input type="search" id="pop-hledat" placeholder="Hledat v evidenci — jméno, adresa, číslo CN, telefon…" oninput="popHledej(this.value)" style="margin-bottom:10px;width:100%">` : ''}
+  <div class="card" style="padding:0;overflow-x:auto"><table class="poptab" id="poptab">
+    <tr>${evid ? '<th>Číslo CN</th>' : ''}<th>Jméno</th><th>Typ</th><th>Adresa</th><th>Stav</th>${evid ? '' : '<th>Číslo CN</th>'}<th style="text-align:right">Cena CN</th><th>Na řadě</th><th>Zdroj</th><th>Přišla</th></tr>
     ${seznam.map(p => { const u = popUpozorneni(p); const [cls, txt] = POP_STAVY[p.stav] || POP_STAVY.nova; return `
-    <tr onclick="popModal('${p.id}')">
+    <tr onclick="popModal('${p.id}')" data-hledat="${esc([p.jmeno, p.adresa, p.cn, p.tel, p.email, p.popis, p.typ].filter(Boolean).join(' ').toLowerCase())}">
+      ${evid ? `<td style="white-space:nowrap"><b>${esc(p.cn || '—')}</b></td>` : ''}
       <td><b>${esc(p.jmeno || '?')}</b>${p.popis ? `<br><span class="muted" style="font-size:11.5px">${esc(p.popis)}</span>` : ''}</td>
       <td>${esc(p.typ || '')}</td><td>${esc(p.adresa || '')}</td>
       <td><span class="badge ${cls}">${txt}</span>${p.stav === 'prohrano' && p.duvod ? `<br><span class="muted" style="font-size:11px">${esc(p.duvod)}</span>` : ''}</td>
-      <td style="white-space:nowrap">${esc(p.cn || '—')}</td><td style="text-align:right;white-space:nowrap">${popCena(p) || '—'}</td>
+      ${evid ? '' : `<td style="white-space:nowrap">${esc(p.cn || '—')}</td>`}<td style="text-align:right;white-space:nowrap">${popCena(p) || '—'}</td>
       <td>${u ? `<span class="badge ${u.cls}" style="white-space:normal">${esc(u.t)}</span>` : '<span class="muted">—</span>'}</td>
       <td>${esc(p.zdroj || '')}</td><td style="white-space:nowrap">${p.prijato ? fmtISO(p.prijato) : '—'}</td>
     </tr>`; }).join('') || '<tr><td colspan="9"><div class="empty">Nic tu není.</div></td></tr>'}
@@ -7072,15 +7087,16 @@ function pgPoptavky() {
       <div class="stat"><span class="sic">📥</span><span class="st2">Letos přišlo</span><span class="sn">${letos.length}</span></div>
     </div>
     <div class="aprv" style="margin:0 0 10px;align-items:center">
-      <button class="btn ${!uzavrene ? 'dark' : 'ghost'} sm" onclick="S.popUzavrene=false;render()">Rozpracované (${vse.filter(popAktivni).length})</button>
-      <button class="btn ${uzavrene ? 'dark' : 'ghost'} sm" onclick="S.popUzavrene=true;render()">Uzavřené (${vse.length - vse.filter(popAktivni).length})</button>
+      ${evid ? `<b>Celá evidence — ${vse.length} poptávek</b>` : `<button class="btn ${!uzavrene ? 'dark' : 'ghost'} sm" onclick="S.popUzavrene=false;render()">Rozpracované (${vse.filter(popAktivni).length})</button>
+      <button class="btn ${uzavrene ? 'dark' : 'ghost'} sm" onclick="S.popUzavrene=true;render()">Uzavřené (${vse.length - vse.filter(popAktivni).length})</button>`}
       <span style="flex:1"></span>
       <button class="btn ${!tab ? 'dark' : 'ghost'} sm" onclick="S.popView='sloupce';render()">▥ Sloupce</button>
-      <button class="btn ${tab ? 'dark' : 'ghost'} sm" onclick="S.popView='tabulka';render()">☰ Tabulka</button>
+      <button class="btn ${tab && !evid ? 'dark' : 'ghost'} sm" onclick="S.popView='tabulka';render()">☰ Tabulka</button>
+      <button class="btn ${evid ? 'dark' : 'ghost'} sm" onclick="S.popView='evidence';render()">📒 Evidence</button>
     </div>
     ${tab ? tabulka : board}
     ${statZdroje ? `<div class="card" style="margin-top:14px"><h3>📊 Odkud letos chodí poptávky</h3>${statZdroje}</div>` : ''}
-    <div class="note">Poptávka jde zleva doprava: nová → prohlídka → CN v přípravě → CN odeslána. Číslo CN přidělí Deník sám ve chvíli, kdy se nabídka začne dělat. <b>Vyhráno</b> založí Stavbu. Poptávky vidí jen vedení.</div>
+    <div class="note">Poptávka jde zleva doprava: nová → prohlídka → CN v přípravě → CN odeslána. Číslo CN přidělí Deník sám ve chvíli, kdy se nabídka začne dělat. <b>Vyhráno</b> založí Stavbu. Poptávky vidí jen vedení. Nové poptávky z mailu a z webového formuláře se zapisují samy podle ranního reportu.</div>
   </main>`;
 }
 function popModal(id, predloha) {
@@ -7232,13 +7248,81 @@ async function popVyhrano(id) {
 async function popSmazat(id) {
   const p = popById(id); if (!p) return;
   if (!await potvrd('Smazat poptávku „' + (p.jmeno || '') + '"?' + (p.cn ? '\n\nČíslo ' + p.cn + ' zůstane vynechané, znovu se nepřidělí.' : '') + '\n\nSmazání nejde vrátit zpět.', 'Smazat')) return;
-  try { await db.collection('poptavky').doc(id).delete(); toast('Poptávka smazána'); render(); }
+  try {
+    await db.collection('poptavky').doc(id).delete();
+    /* poptavka z reportu by se zitra zapsala znovu — zapamatovat, ze ji nechceme */
+    if (p.reportKlic) await db.collection('poptavky').doc('_citac').set({ ignor: firebase.firestore.FieldValue.arrayUnion(String(p.reportKlic).replace(/^card_/, '')) }, { merge: true }).catch(() => {});
+    toast('Poptávka smazána'); render();
+  }
   catch (e) { toast('Nesmazalo se — ' + dbErrText(e)); }
 }
 function popUkol(id) {
   const p = popById(id); if (!p) return;
   S.ukolPredloha = { title: 'Poptávka ' + (p.jmeno || '') + (p.dalsiCo ? ' – ' + p.dalsiCo : ''), popis: [p.popis, p.adresa, p.tel].filter(Boolean).join('\n') };
   ukolModal('novy');
+}
+/* Hledani v evidenci bez prekresleni (pole by jinak ztracelo kurzor). */
+function popHledej(q) {
+  q = String(q || '').trim().toLowerCase();
+  document.querySelectorAll('#poptab tr[data-hledat]').forEach(tr => { tr.style.display = !q || tr.getAttribute('data-hledat').indexOf(q) >= 0 ? '' : 'none'; });
+}
+/* ---- Poptávky z mailu se zapisují samy ----
+   Ranni uloha uz kazde rano tridi postu a nove poptavky (web formular
+   i e-mail) dava do Denniho reportu, sekce „Nase nabidky". Denik si je
+   odtud prebira sam: jakmile ma vedeni appku otevrenou a v reportu je
+   poptavka, kterou evidence jeste nezna, zalozi ji jako Novou s ukolem
+   „zavolat — dnes". Karty k uz ocislovanym nabidkam (CN…) se nepreberaji,
+   ty v evidenci jsou.
+   Dvojniky: dokument ma pevne id podle karty reportu (r_<id>) a zaklada se
+   v transakci, takze dva otevrene Deniky nezalozi totez dvakrat. Smazana
+   poptavka se zapise do _citac.ignor, aby se druhy den nevratila. */
+function popZReportuKandidati() {
+  const c = S.dashObsah; if (!c) return [];
+  const sek = (c.sections || []).find(x => x.id === 'nabidky'); if (!sek) return [];
+  return (sek.entries || []).filter(e => e && e.id && e.name
+    && !/CN\s?\d{6,}/i.test((e.subject || '') + ' ' + e.id)
+    && (/^web formul/i.test(e.subject || '') || /popt[aá]vk/i.test((e.subject || '') + ' ' + (e.desc || ''))));
+}
+function popZReportuData(e) {
+  const web = /^web formul/i.test(e.subject || '');
+  const telo = String(e.subject || '').replace(/^web formul[aá][rř]\s*[–-]\s*/i, '');
+  const casti = telo.split(', ');
+  const tel = (/tel\.?\s*:?\s*(\+?\d[\d ]{7,14}\d)/i.exec(e.desc || '') || [])[1] || '';
+  const dm = /(\d{1,2})\.\s*(\d{1,2})\./.exec(e.desc || '');
+  let prijato = isoToday();
+  if (dm) { const k = isoToday().slice(0, 4) + '-' + String(dm[2]).padStart(2, '0') + '-' + String(dm[1]).padStart(2, '0'); if (k <= isoToday()) prijato = k; }
+  return {
+    jmeno: String(e.name).slice(0, 120), tel: tel.trim(), email: '', adresa: casti.slice(1).join(', ').slice(0, 200),
+    typ: /malov|výmalb|vymalb|nátěr/i.test(telo) && !/reko/i.test(telo) ? 'Malování' : 'REKO',   /* z webu chodi hlavne rekonstrukce bytu */ zdroj: web ? 'Web – formulář' : 'E-mail',
+    popis: (casti[0] || telo).slice(0, 300), poznamka: String(e.desc || '').slice(0, 800), prijato, cena: 0,
+    prohlidka: '', prohlidkaCas: '', prohlidkaKdo: '', cnOdeslana: '', soubor: '', dalsiDo: isoToday(), dalsiCo: 'zavolat',
+    stav: 'nova', reportKlic: 'card_' + e.id, zReportu: true, zalozil: 'ranní report'
+  };
+}
+let _popAutoBezi = false;
+async function popZReportuAuto() {
+  if (_popAutoBezi || S.nahled || !jsemVedeni() || !S.poptavkyNacteno || !S.dashObsah) return;
+  const citac = (S.poptavky || []).find(p => p.id === '_citac') || {};
+  const ignor = citac.ignor || [];
+  const znam = popVse();
+  const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
+  const novi = popZReportuKandidati().filter(e => ignor.indexOf(e.id) < 0
+    && !znam.some(p => p.id === 'r_' + e.id || p.reportKlic === 'card_' + e.id || (popAktivni(p) && norm(p.jmeno) === norm(e.name))));
+  if (!novi.length) return;
+  _popAutoBezi = true;
+  let zalozeno = 0;
+  try {
+    for (const e of novi) {
+      const ref = db.collection('poptavky').doc('r_' + String(e.id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80));
+      const ok = await db.runTransaction(async tx => {
+        const d = await tx.get(ref); if (d.exists) return false;
+        tx.set(ref, { ...popZReportuData(e), createdAt: FV(), hist: [{ kdy: new Date().toISOString(), kdo: 'ranní report', co: 'poptávka z mailu zapsána automaticky' }] });
+        return true;
+      }).catch(() => false);
+      if (ok) zalozeno++;
+    }
+  } finally { _popAutoBezi = false; }
+  if (zalozeno) toast('📥 Z ranního reportu ' + (zalozeno === 1 ? 'přibyla 1 poptávka' : 'přibylo ' + zalozeno + (zalozeno < 5 ? ' poptávky' : ' poptávek')));
 }
 /* Z Denniho reportu: tlacitko „Zalozit poptavku" u e-mailu. */
 function poptavkaZReportu(d) {
