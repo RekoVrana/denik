@@ -29,6 +29,16 @@
   .topbar .sp{flex:1}
   .offdot{font-size:11px;font-weight:700;border-radius:99px;padding:3px 10px;background:var(--int-soft);color:var(--int);display:none}
   .offdot.off{display:inline-block;background:#fdeceb;color:var(--red)}
+  .popboard{display:grid;gap:10px;align-items:start}
+  .popcol{background:#e9edf2;border-radius:10px;padding:8px;min-width:0}
+  .popcolh{display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:#5b6876;margin:2px 5px 8px}
+  .popcard{background:#fff;border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin-bottom:7px;cursor:pointer;font-size:13px;line-height:1.4}
+  .popcard:hover{border-color:var(--amber)}
+  .poptab{width:100%;border-collapse:collapse;font-size:13px}
+  .poptab th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:#5b6876;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  .poptab td{padding:8px 10px;border-bottom:1px solid #f0f3f6;vertical-align:top}
+  .poptab tr{cursor:pointer} .poptab tr:hover td{background:#fafbfc}
+  @media(max-width:900px){.popboard{grid-template-columns:1fr !important}}
   .nahledpruh{position:sticky;top:0;z-index:62;background:#6d28d9;color:#fff;display:flex;align-items:center;gap:10px;padding:7px 14px;padding-top:calc(7px + var(--sat));font-size:13px;cursor:pointer;min-height:36px}
   .nahledpruh .btn{background:#fff;color:#4c1d95;border:0;font-weight:700;white-space:nowrap;margin-left:auto}
   .root-nahled .topbar{top:36px}
@@ -558,9 +568,9 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" integrity="sha384-ZaR6mWzmJtrRibZ1Vm7SoHFr8OXjyAuGAXalGDKqbxFT18oi/z+oZLIRFkpeNor1" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" integrity="sha384-I1LYojsZ5RM1cOda44Z2h42Qa6YfsQ1XkXxREnhp4ueYBR/4d1pG1K+NZM537Vsj" crossorigin="anonymous"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" integrity="sha384-Ke0FJhH7LyRqDxZ0wt+/OXV38yfQVu7g9VPEEGjYmB4RVOY/ta04uecRhsMwT7V3" crossorigin="anonymous"></script>
-<script src="vypocty.js?v=20261104h"></script>
-<script src="navod.js?v=20261104h"></script>
-<script src="config.js?v=20261104h"></script>
-<script src="app.js?v=20261104h"></script>
+<script src="vypocty.js?v=20261110a"></script>
+<script src="navod.js?v=20261110a"></script>
+<script src="config.js?v=20261110a"></script>
+<script src="app.js?v=20261110a"></script>
 </body>
 </html>

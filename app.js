@@ -6,7 +6,7 @@
 /* Cislo verze: zvednout pri KAZDEM nasazeni. Ukazuje se v hlavicce
    a na prihlasovaci obrazovce, aby slo na telefonu poznat, jestli uz
    dorazila nova verze — bez toho se to nedalo zjistit vubec. */
-const VERZE = '4. 11. 2026 h';   /* MUSI SEDET s obsahem verze.txt — jinak si appka donekonecna hlasi vlastni aktualizaci */
+const VERZE = '10. 11. 2026 a';   /* MUSI SEDET s obsahem verze.txt — jinak si appka donekonecna hlasi vlastni aktualizaci */
 
 'use strict';
 const CFG = window.VRANA_CONFIG;
@@ -122,6 +122,12 @@ function obnovMisto() {
 function prectiOdkazUkolu() {
   const h = location.hash || '';
   /* z Denniho reportu otevreneho samostatne: #ukol-novy=<json> (hash na server nejde) */
+  const q = /#poptavka-nova=([^&]+)/.exec(h);
+  if (q) {
+    try { S.poptavkaZReportuCeka = JSON.parse(decodeURIComponent(q[1])); } catch (e) { S.poptavkaZReportuCeka = null; }
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    return;
+  }
   const n = /#ukol-novy=([^&]+)/.exec(h);
   if (n) {
     try { S.ukolZReportuCeka = JSON.parse(decodeURIComponent(n[1])); } catch (e) { S.ukolZReportuCeka = null; }
@@ -135,6 +141,7 @@ function prectiOdkazUkolu() {
 }
 window.addEventListener('hashchange', () => { prectiOdkazUkolu(); render(); });
 function otevriUkolZOdkazu() {
+  if (S.poptavkaZReportuCeka && S.authState === 'in' && S.me && jsemVedeni()) { const d = S.poptavkaZReportuCeka; S.poptavkaZReportuCeka = null; S.view = 'poptavky'; poptavkaZReportu(d); return; }
   if (S.ukolZReportuCeka && S.authState === 'in' && S.me) { const d = S.ukolZReportuCeka; S.ukolZReportuCeka = null; ukolZReportu(d); return; }
   if (!S.otevritUkol || S.authState !== 'in') return;
   const t = S.tasks.find(x => x.id === S.otevritUkol); if (!t) return;
@@ -321,7 +328,7 @@ if (CONFIGURED) {
 const S = {
   portalToken: new URLSearchParams(location.search).get('p'),
   authUser: null, meAuth: null, me: null, roster: [], appCfg: null,
-  users: [], projects: [], entries: [], tasks: [], attendance: [], sazby: {}, zadosti: [],
+  users: [], projects: [], entries: [], tasks: [], attendance: [], poptavky: [], sazby: {}, zadosti: [],
   portal: null, portalFeed: [], portalDocs: [],
   /* Kolik zapisu portal ukazuje. Na pulrocni stavbe jich je pres sto a
      investor otevira portal skoro vzdy v telefonu — nekonecny sloupec
@@ -698,7 +705,9 @@ function startData() {
   /* Vyplacene dny a poznamky k lidem: citlive udaje, posloucha je jen vedeni.
      Po odhlaseni admina se pole vyprazdni o kus vys spolu s ostatnimi
      tajnostmi, aby nezustala v pameti pro dalsi prihlaseni jine role. */
+  S.poptavky = [];   /* kontakty klientu — po odhlaseni vedeni nesmi zustat v pameti */
   if (role === 'admin') { listen('vyplaty', 'vyplaty', {}); listen('poznamky_osob', 'pozOsob', {}); }
+  if (role === 'admin') listen('poptavky', 'poptavky', {});
   if (role === 'admin') { listen('poznamky', 'poznamky', { sort: pzSort }); prevedStarePoznamky(); uklidRosterAdminy(); prevedTajnosti(); prevedKontaktyInvestoru(); setTimeout(prevedPortalDokumenty, 3000); uklidTypySubu(); prevedSazbyNaHistorii(); setTimeout(dorovnejPortaly, 6000); }
   else {
     const pzMid = (S.meAuth && S.meAuth.userDocId) || '__nikdo__';
@@ -3409,6 +3418,7 @@ function sidebar() {
   const items = [
     { k: 'nastenka', ic: '📊', t: 'Nástěnka' },
     { k: 'dashboard', ic: '🧭', t: 'Denní report' },   /* samostatna appka vlozena do stranky (pgDashboard) */
+    { k: 'poptavky', ic: '📥', t: 'Poptávky', bdg: popKVyrizeni() || '' },
     { k: 'projekty', ic: '🛠️', t: 'Stavby' },
     { k: 'harmonogram', ic: '📅', t: 'Harmonogram', bdg: etapyVeSkluzu().length || '' },
     { k: 'denik', ic: '📓', t: 'Stavební deník' },
@@ -3450,6 +3460,7 @@ function viewAdmin() {
   else if (S.view === 'reporty') body = pgReporty();
   else if (S.view === 'zavozy') body = pgZavozy();
   else if (S.view === 'dashboard') body = pgDashboard();
+  else if (S.view === 'poptavky') body = pgPoptavky();
   else body = pgDenik();
   return topbar() + `<div class="shell">${sidebar()}<div class="content">${body}</div></div>`;
 }
@@ -3517,6 +3528,7 @@ window.addEventListener('message', ev => {
   if (!f || ev.source !== f.contentWindow || ev.origin !== DASH_ORIGIN) return;
   const d = ev.data || {};
   if (d.typ === 'novyUkol') ukolZReportu(d);
+  else if (d.typ === 'novaPoptavka') poptavkaZReportu(d);
   else if (d.typ === 'otevriUkol' && d.id) {
     if (S.tasks.find(t => t.id === d.id)) ukolModal(String(d.id)); else toast('Tenhle úkol už v Deníku není');
   }
@@ -3562,6 +3574,7 @@ function nastenkaPrehled() {
     <div class="stats">
       <div class="stat" onclick="goPage('schvaleni')"><span class="sic">⏳</span><span class="st2">Čeká na schválení</span><span class="sn ${n ? 'warn' : ''}">${n}</span></div>
       <div class="stat" onclick="goPage('denik')"><span class="sic">📓</span><span class="st2">Zápisy v deníku za 30 dní</span><span class="sn">${S.entries.length}</span></div>
+      <div class="stat" onclick="goPage('poptavky')"><span class="sic">📥</span><span class="st2">Poptávky k vyřízení</span><span class="sn ${popKVyrizeni() ? 'warn' : ''}">${popKVyrizeni()}</span></div>
       <div class="stat" onclick="goPage('projekty')"><span class="sic">🛠️</span><span class="st2">Aktivní stavby</span><span class="sn">${act.length}</span></div>
       <div class="stat"><span class="sic">⚠️</span><span class="st2">Dnes bez zápisu</span><span class="sn ${noToday.length ? 'warn' : ''}">${noToday.length}</span></div>
       <div class="stat" onclick="goPage('zavozy')"><span class="sic">🚚</span><span class="st2">Chybí na stavbách</span><span class="sn ${S.zavozy.filter(z => z.stav === 'chybi').length ? 'warn' : ''}">${S.zavozy.filter(z => z.stav === 'chybi').length}</span></div>
@@ -6954,6 +6967,284 @@ async function addTask() {
   if ($('#tk-popis')) $('#tk-popis').value = '';
   zapomen('tk-t', 'tk-popis');
   S.taskFormOpen = false; toast('Úkol přidán ✓'); render();
+}
+
+/* ============ POPTÁVKY (vedení) ============
+   Nahrazuje list „Evidence 2026" v Google tabulce. Jedna poptavka = jeden
+   dokument v /poptavky (cte i pise jen vedeni — jsou tam kontakty klientu).
+   Poptavka jde zivotem po stavech: nova -> prohlidka -> cn (v priprave) ->
+   odeslana -> vyhrano / prohrano / nedela.
+   CISLO CN vznika az pri prechodu do „CN v priprave" — ne kazda poptavka se
+   k nabidce dostane a cisla se nemaji palit naprazdno. Prideluje ho Denik
+   v transakci nad /poptavky/_citac, aby dva lide nedostali stejne.
+   „Vyhrano" zalozi Stavbu s prevzatym jmenem, adresou, cislem CN a typem. */
+const POP_STAVY = {
+  nova: ['b-red', 'Nová'], prohlidka: ['b-int', 'Prohlídka'], cn: ['b-wait', 'CN v přípravě'],
+  odeslana: ['b-wait', 'CN odeslána'], vyhrano: ['b-ok', '✓ Vyhráno'], prohrano: ['b-red', '✕ Prohráno'], nedela: ['b-int', 'Nedělá se']
+};
+const POP_AKTIVNI = ['nova', 'prohlidka', 'cn', 'odeslana'];
+const POP_TYPY = ['Malování', 'REKO', 'Částečná reko', 'Vícepráce', 'Elektro', 'Jiné'];
+const POP_ZDROJE = ['Google', 'Web – formulář', 'Stálý zákazník', 'Doporučení', 'Stěhování Vrána', 'Jiné'];
+const POP_DUVODY = ['Cena', 'Termín', 'Neozval se', 'Vybral jiného dodavatele', 'Rozmyslel si to', 'Jiné'];
+function popVse() { return (S.poptavky || []).filter(p => p.id !== '_citac'); }
+function popAktivni(p) { return POP_AKTIVNI.indexOf(p.stav) >= 0; }
+function popById(id) { return popVse().find(p => p.id === id); }
+function popCena(p) { return p.cena ? kc(p.cena) + ' Kč' : ''; }
+/* Co je u poptavky zrovna „na rade" a jak moc to hori. */
+function popUpozorneni(p) {
+  if (!popAktivni(p)) return null;
+  const dnes = isoToday();
+  if (p.dalsiDo) {
+    const co = p.dalsiCo || 'další krok';
+    if (p.dalsiDo < dnes) return { cls: 'b-red', t: co + ' · po termínu (' + fmtISO(p.dalsiDo).replace(/ \d{4}$/, '') + ')', hori: 2 };
+    if (p.dalsiDo === dnes) return { cls: 'b-red', t: co + ' · dnes', hori: 2 };
+    return { cls: 'b-wait', t: co + ' · do ' + fmtISO(p.dalsiDo).replace(/ \d{4}$/, ''), hori: 0 };
+  }
+  /* radky prevzate z tabulky: stav je jen odhad ze zaskrtavatek, mesice stara
+     poptavka nema hned cervene hlasit „nikdo nevolal" */
+  if (p.stav === 'nova' && p.zImportu) return { cls: 'b-int', t: 'z tabulky — upřesnit stav', hori: 0 };
+  if (p.stav === 'nova') return { cls: 'b-red', t: 'ještě nikdo nevolal', hori: 1 };
+  if (p.stav === 'prohlidka' && p.prohlidka) return { cls: 'b-int', t: 'prohlídka ' + fmtISO(p.prohlidka).replace(/ \d{4}$/, '') + (p.prohlidkaCas ? ' ' + p.prohlidkaCas : '') + (p.prohlidkaKdo ? ' · ' + p.prohlidkaKdo : ''), hori: 0 };
+  if (p.stav === 'odeslana' && p.cnOdeslana) {
+    const dni = Math.round((new Date(dnes) - new Date(p.cnOdeslana)) / 864e5);
+    if (dni >= 7) return { cls: 'b-wait', t: 'bez odpovědi ' + dni + ' dní', hori: 1 };
+    return { cls: 'b-int', t: 'odesláno ' + fmtISO(p.cnOdeslana).replace(/ \d{4}$/, ''), hori: 0 };
+  }
+  return null;
+}
+function popKVyrizeni() { return popVse().filter(p => { const u = popUpozorneni(p); return u && u.hori > 0; }).length; }
+function popRazeni(a, b) {
+  const ua = popUpozorneni(a), ub = popUpozorneni(b);
+  return ((ub ? ub.hori : 0) - (ua ? ua.hori : 0)) || (a.dalsiDo || '9').localeCompare(b.dalsiDo || '9') || (b.prijato || '').localeCompare(a.prijato || '') || (b.cn || '').localeCompare(a.cn || '');
+}
+function popKartaHtml(p) {
+  const u = popUpozorneni(p);
+  return `<div class="popcard" onclick="popModal('${p.id}')">
+    <b>${esc(p.jmeno || '?')}</b>
+    <div class="muted" style="font-size:11.5px">${esc([p.typ, p.adresa].filter(Boolean).join(' · '))}</div>
+    ${p.cn || p.cena ? `<div class="muted" style="font-size:11.5px">${esc([p.cn, popCena(p)].filter(Boolean).join(' · '))}</div>` : ''}
+    ${u ? `<span class="badge ${u.cls}" style="margin-top:4px;white-space:normal">${esc(u.t)}</span>` : ''}
+  </div>`;
+}
+function pgPoptavky() {
+  const vse = popVse();
+  const rok = isoToday().slice(0, 4);
+  /* do roku patri i poptavka prevzata z tabulky bez data prijeti — pozna se podle cisla CN */
+  const letos = vse.filter(p => (p.prijato || '').slice(0, 4) === rok || (!p.prijato && String(p.cn || '').indexOf('CN' + rok) === 0));
+  const vyhrano = letos.filter(p => p.stav === 'vyhrano').length;
+  const rozhodnuto = letos.filter(p => p.stav === 'vyhrano' || p.stav === 'prohrano').length;
+  const nevolano = vse.filter(p => p.stav === 'nova' && !p.zImportu && !p.dalsiDo).length;
+  const visi = vse.filter(p => { const u = popUpozorneni(p); return p.stav === 'odeslana' && u && u.hori > 0; }).length;
+  const uzavrene = !!S.popUzavrene;
+  const tab = S.popView === 'tabulka';
+  const seznam = vse.filter(p => uzavrene ? !popAktivni(p) : popAktivni(p)).sort(uzavrene ? (a, b) => (b.prijato || '').localeCompare(a.prijato || '') || (b.cn || '').localeCompare(a.cn || '') : popRazeni);
+  const sloupce = uzavrene ? ['vyhrano', 'prohrano', 'nedela'] : POP_AKTIVNI;
+  const board = `<div class="popboard" style="grid-template-columns:repeat(${sloupce.length},minmax(0,1fr))">${sloupce.map(s => {
+    const l = seznam.filter(p => p.stav === s);
+    return `<div class="popcol"><div class="popcolh"><span>${POP_STAVY[s][1]}</span><span>${l.length}</span></div>
+      ${l.map(popKartaHtml).join('') || '<div class="muted" style="font-size:12px;padding:4px 6px">—</div>'}</div>`;
+  }).join('')}</div>`;
+  const tabulka = `<div class="card" style="padding:0;overflow-x:auto"><table class="poptab">
+    <tr><th>Jméno</th><th>Typ</th><th>Adresa</th><th>Stav</th><th>Číslo CN</th><th style="text-align:right">Cena CN</th><th>Na řadě</th><th>Zdroj</th><th>Přišla</th></tr>
+    ${seznam.map(p => { const u = popUpozorneni(p); const [cls, txt] = POP_STAVY[p.stav] || POP_STAVY.nova; return `
+    <tr onclick="popModal('${p.id}')">
+      <td><b>${esc(p.jmeno || '?')}</b>${p.popis ? `<br><span class="muted" style="font-size:11.5px">${esc(p.popis)}</span>` : ''}</td>
+      <td>${esc(p.typ || '')}</td><td>${esc(p.adresa || '')}</td>
+      <td><span class="badge ${cls}">${txt}</span>${p.stav === 'prohrano' && p.duvod ? `<br><span class="muted" style="font-size:11px">${esc(p.duvod)}</span>` : ''}</td>
+      <td style="white-space:nowrap">${esc(p.cn || '—')}</td><td style="text-align:right;white-space:nowrap">${popCena(p) || '—'}</td>
+      <td>${u ? `<span class="badge ${u.cls}" style="white-space:normal">${esc(u.t)}</span>` : '<span class="muted">—</span>'}</td>
+      <td>${esc(p.zdroj || '')}</td><td style="white-space:nowrap">${p.prijato ? fmtISO(p.prijato) : '—'}</td>
+    </tr>`; }).join('') || '<tr><td colspan="9"><div class="empty">Nic tu není.</div></td></tr>'}
+  </table></div>`;
+  /* odkud chodi vyhrane zakazky — to tabulka nikdy neukazala */
+  const zdroje = {};
+  letos.forEach(p => { const z = p.zdroj || 'neuvedeno'; zdroje[z] = zdroje[z] || { n: 0, v: 0 }; zdroje[z].n++; if (p.stav === 'vyhrano') zdroje[z].v++; });
+  const statZdroje = Object.keys(zdroje).sort((a, b) => zdroje[b].n - zdroje[a].n).map(z =>
+    `<div class="kv"><span>${esc(z)}</span><span><b>${zdroje[z].n}</b> poptávek · ${zdroje[z].v} vyhráno</span></div>`).join('');
+  return `
+  <div class="strip"><h1>Poptávky</h1><span class="sp"></span>
+    <button class="btn amber" onclick="popModal('nova')">➕ NOVÁ POPTÁVKA</button></div>
+  <main>
+    <div class="stats">
+      <div class="stat"><span class="sic">📞</span><span class="st2">Ještě nikdo nevolal</span><span class="sn ${nevolano ? 'warn' : ''}">${nevolano}</span></div>
+      <div class="stat"><span class="sic">⏳</span><span class="st2">CN bez odpovědi 7+ dní</span><span class="sn ${visi ? 'warn' : ''}">${visi}</span></div>
+      <div class="stat"><span class="sic">🏆</span><span class="st2">Letos vyhráno</span><span class="sn">${vyhrano}<span class="muted" style="font-size:13px;font-weight:400"> z ${rozhodnuto} rozhodnutých</span></span></div>
+      <div class="stat"><span class="sic">📥</span><span class="st2">Letos přišlo</span><span class="sn">${letos.length}</span></div>
+    </div>
+    <div class="aprv" style="margin:0 0 10px;align-items:center">
+      <button class="btn ${!uzavrene ? 'dark' : 'ghost'} sm" onclick="S.popUzavrene=false;render()">Rozpracované (${vse.filter(popAktivni).length})</button>
+      <button class="btn ${uzavrene ? 'dark' : 'ghost'} sm" onclick="S.popUzavrene=true;render()">Uzavřené (${vse.length - vse.filter(popAktivni).length})</button>
+      <span style="flex:1"></span>
+      <button class="btn ${!tab ? 'dark' : 'ghost'} sm" onclick="S.popView='sloupce';render()">▥ Sloupce</button>
+      <button class="btn ${tab ? 'dark' : 'ghost'} sm" onclick="S.popView='tabulka';render()">☰ Tabulka</button>
+    </div>
+    ${tab ? tabulka : board}
+    ${statZdroje ? `<div class="card" style="margin-top:14px"><h3>📊 Odkud letos chodí poptávky</h3>${statZdroje}</div>` : ''}
+    <div class="note">Poptávka jde zleva doprava: nová → prohlídka → CN v přípravě → CN odeslána. Číslo CN přidělí Deník sám ve chvíli, kdy se nabídka začne dělat. <b>Vyhráno</b> založí Stavbu. Poptávky vidí jen vedení.</div>
+  </main>`;
+}
+function popModal(id, predloha) {
+  const nova = id === 'nova';
+  const p = nova ? { stav: 'nova', prijato: isoToday(), ...(predloha || {}) } : popById(id);
+  if (!p) return;
+  const [cls, txt] = POP_STAVY[p.stav] || POP_STAVY.nova;
+  const opt = (pole, v) => pole.concat(v && pole.indexOf(v) < 0 ? [v] : []).map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const lide = S.users.filter(u => u.active !== false && typeKeyOfUser(u) === 'kanc').map(u => fullName(u));
+  const hist = (p.hist || []).slice().reverse();
+  const dal = { nova: ['prohlidka', '📅 Domluvena prohlídka'], prohlidka: ['cn', '🧮 Začít dělat CN'], cn: ['odeslana', '📤 CN odeslána'] }[p.stav];
+  modal(`<h3 data-pop="${nova ? 'nova' : p.id}">📥 ${nova ? 'Nová poptávka' : esc(p.jmeno || '?')} ${nova ? '' : `<span class="badge ${cls}">${txt}</span>`}</h3>
+    ${!nova && p.cn ? `<div class="muted" style="font-size:13px;margin-bottom:4px">Číslo nabídky <b>${esc(p.cn)}</b>${p.pid && proj(p.pid) ? ` · stavba <span class="lnk" onclick="closeModal();S.projDetailId='${p.pid}';S.projDetailTab='info';goPage('projdetail')">${esc(proj(p.pid).name)}</span>` : ''}</div>` : ''}
+    <div class="frow">
+      <div><label>Jméno *</label><input type="text" id="pp-j" value="${esc(p.jmeno || '')}" placeholder="Novák"></div>
+      <div><label>Typ zakázky</label><select id="pp-typ">${opt(POP_TYPY, p.typ || 'Malování')}</select></div>
+    </div>
+    <div class="frow">
+      <div><label>Telefon</label><input type="tel" id="pp-tel" value="${esc(p.tel || '')}"></div>
+      <div><label>E-mail</label><input type="email" id="pp-mail" value="${esc(p.email || '')}"></div>
+    </div>
+    <div class="frow">
+      <div><label>Adresa</label><input type="text" id="pp-adr" value="${esc(p.adresa || '')}"></div>
+      <div><label>Zdroj</label><select id="pp-zdroj">${opt(POP_ZDROJE, p.zdroj || 'Google')}</select></div>
+    </div>
+    <label>Popis — co chce</label><textarea id="pp-popis" style="min-height:54px">${esc(p.popis || '')}</textarea>
+    <div class="frow">
+      <div><label>Poptávka přišla</label><input type="date" id="pp-prijato" value="${esc(p.prijato || '')}"></div>
+      <div><label>Cena podle CN (Kč bez DPH)</label><input type="number" id="pp-cena" value="${p.cena || ''}" inputmode="numeric"></div>
+    </div>
+    <div class="frow">
+      <div><label>Prohlídka — den a čas</label><div style="display:flex;gap:6px"><input type="date" id="pp-prohl" value="${esc(p.prohlidka || '')}"><input type="time" id="pp-prohlcas" value="${esc(p.prohlidkaCas || '')}" style="max-width:110px"></div></div>
+      <div><label>Na prohlídku jede</label><select id="pp-prohlkdo"><option value="">—</option>${opt(lide, p.prohlidkaKdo || '')}</select></div>
+    </div>
+    <div class="frow">
+      <div><label>CN odeslána dne</label><input type="date" id="pp-odesl" value="${esc(p.cnOdeslana || '')}"></div>
+      <div><label>Odkaz na CN na Disku</label><input type="text" id="pp-soubor" value="${esc(p.soubor || '')}" placeholder="https://drive.google.com/…"></div>
+    </div>
+    <div class="frow">
+      <div><label>Další krok — do kdy</label><input type="date" id="pp-dalsido" value="${esc(p.dalsiDo || '')}"></div>
+      <div><label>Další krok — co</label><input type="text" id="pp-dalsico" value="${esc(p.dalsiCo || '')}" placeholder="zavolat, připomenout se…"></div>
+    </div>
+    <label>Poznámky</label><textarea id="pp-pozn" style="min-height:54px">${esc(p.poznamka || '')}</textarea>
+    ${p.stav === 'prohrano' && p.duvod ? `<div class="note">Prohráno — důvod: <b>${esc(p.duvod)}</b></div>` : ''}
+    <div class="aprv">
+      <button class="btn amber" onclick="popUloz('${nova ? 'nova' : p.id}')">💾 Uložit</button>
+      ${!nova && dal ? `<button class="btn dark" onclick="popUloz('${p.id}','${dal[0]}')">${dal[1]}</button>` : ''}
+      ${!nova && (p.stav === 'odeslana' || p.stav === 'cn') ? `<button class="btn ok" onclick="popVyhrano('${p.id}')">🏆 Vyhráno — založit stavbu</button>` : ''}
+      <button class="btn ghost" onclick="closeModal()">Zavřít</button>
+    </div>
+    ${!nova ? `<div class="aprv" style="margin-top:6px">
+      ${popAktivni(p) ? `<button class="btn ghost sm" onclick="popUzavritDotaz('${p.id}','prohrano')">✕ Prohráno</button>
+        <button class="btn ghost sm" onclick="popUzavritDotaz('${p.id}','nedela')">Nedělá se</button>` : `<button class="btn ghost sm" onclick="popUloz('${p.id}','${p.cnOdeslana ? 'odeslana' : (p.cn ? 'cn' : 'nova')}')">↩ Vrátit mezi rozpracované</button>`}
+      <button class="btn ghost sm" onclick="popUkol('${p.id}')">📌 Udělat úkol</button>
+      ${p.soubor ? `<a class="btn ghost sm" href="${esc(p.soubor)}" target="_blank" rel="noopener">📄 Otevřít CN</a>` : ''}
+      ${p.tel ? `<a class="btn ghost sm" href="tel:${esc(String(p.tel).replace(/\s/g, ''))}">📞 Zavolat</a>` : ''}
+      <button class="btn ghost sm" title="Smazat poptávku" onclick="popSmazat('${p.id}')">🗑</button>
+    </div>` : ''}
+    ${hist.length ? `<div class="muted" style="font-size:11.5px;margin-top:10px;line-height:1.6"><b>Historie</b><br>${hist.slice(0, 12).map(h => esc((h.kdy || '').slice(0, 10).split('-').reverse().map(Number).join('. ') + ' · ' + (h.kdo || '?') + ' · ' + (h.co || ''))).join('<br>')}</div>` : ''}`);
+}
+function popPrectiFormular() {
+  const v = id => (($('#' + id) || {}).value || '').trim();
+  return {
+    jmeno: v('pp-j'), typ: v('pp-typ'), tel: v('pp-tel'), email: v('pp-mail'), adresa: v('pp-adr'), zdroj: v('pp-zdroj'),
+    popis: v('pp-popis'), prijato: v('pp-prijato'), cena: parseFloat(v('pp-cena')) || 0,
+    prohlidka: v('pp-prohl'), prohlidkaCas: v('pp-prohlcas'), prohlidkaKdo: v('pp-prohlkdo'),
+    cnOdeslana: v('pp-odesl'), soubor: v('pp-soubor'), dalsiDo: v('pp-dalsido'), dalsiCo: v('pp-dalsico'), poznamka: v('pp-pozn')
+  };
+}
+function popStopa(co) { return { kdy: new Date().toISOString(), kdo: fullName(S.me || {}), co }; }
+/* Dalsi volne cislo CN v roce. Citac v /poptavky/_citac drzi posledni
+   pridelene poradi; pro jistotu se srovna i s tim, co uz v Deniku je
+   (poptavky a stavby s cislem CN<rok><poradi>), aby navazal na cisla
+   prevzata z tabulky nebo zapsana rucne. Transakce = zadne dvojniky. */
+async function popPridelCN() {
+  const rok = isoToday().slice(0, 4);
+  const re = new RegExp('^CN' + rok + '(\\d{4})$');
+  let maxZname = 0;
+  popVse().map(p => p.cn).concat(S.projects.map(p => p.cn)).forEach(c => { const m = re.exec(String(c || '').trim()); if (m) maxZname = Math.max(maxZname, parseInt(m[1], 10)); });
+  const ref = db.collection('poptavky').doc('_citac');
+  return db.runTransaction(async tx => {
+    const d = await tx.get(ref);
+    const posl = Math.max(maxZname, (d.exists && d.data()['r' + rok]) || 0);
+    const dalsi = posl + 1;
+    tx.set(ref, { ['r' + rok]: dalsi }, { merge: true });
+    return 'CN' + rok + String(dalsi).padStart(4, '0');
+  });
+}
+async function popUloz(id, novyStav) {
+  const d = popPrectiFormular();
+  if (!d.jmeno) { toast('Vyplň jméno'); return; }
+  const nova = id === 'nova';
+  const stary = nova ? null : popById(id);
+  if (!nova && !stary) return;
+  try {
+    const stav = novyStav || (nova ? 'nova' : stary.stav);
+    const zapis = { ...d, stav, zmenil: fullName(S.me || {}), zmenilKdy: FV() };
+    const stopy = [];
+    if (nova) stopy.push(popStopa('poptávka založena'));
+    if (novyStav && (!stary || stary.stav !== novyStav)) stopy.push(popStopa('stav: ' + POP_STAVY[novyStav][1].replace(/^[✓✕] /, '')));
+    if (stary && (stary.cena || 0) !== d.cena && d.cena) stopy.push(popStopa('cena CN ' + kc(d.cena) + ' Kč'));
+    /* cislo CN az ve chvili, kdy se nabidka zacne delat */
+    if ((stav === 'cn' || stav === 'odeslana') && !(stary && stary.cn)) { zapis.cn = await popPridelCN(); stopy.push(popStopa('přiděleno číslo ' + zapis.cn)); }
+    if (stav === 'odeslana' && !d.cnOdeslana) zapis.cnOdeslana = isoToday();
+    if (stav === 'nova' && nova && !d.dalsiDo) { zapis.dalsiDo = isoToday(); zapis.dalsiCo = d.dalsiCo || 'zavolat'; }
+    if (stopy.length) zapis.hist = firebase.firestore.FieldValue.arrayUnion(...stopy);
+    if (nova) { zapis.createdAt = FV(); zapis.zalozil = fullName(S.me || {}); if (S.popReportKlic) zapis.reportKlic = S.popReportKlic; await db.collection('poptavky').add(zapis); }
+    else await db.collection('poptavky').doc(id).update(zapis);
+    S.popReportKlic = null;
+    closeModal(); toast(zapis.cn ? 'Uloženo ✓ — číslo ' + zapis.cn : 'Uloženo ✓'); render();
+  } catch (e) { toast('Neuložilo se — ' + dbErrText(e)); }
+}
+function popUzavritDotaz(id, stav) {
+  const p = popById(id); if (!p) return;
+  if (stav === 'nedela') { popUzavrit(id, 'nedela', ''); return; }
+  modal(`<h3>✕ Prohráno: ${esc(p.jmeno || '')}</h3>
+    <label>Proč to nevyšlo</label><select id="pp-duvod">${POP_DUVODY.map(x => `<option>${esc(x)}</option>`).join('')}</select>
+    <div class="note">Důvod se počítá do přehledu — za rok je vidět, na čem zakázky padají.</div>
+    <div class="aprv"><button class="btn amber" onclick="popUzavrit('${id}','prohrano',$('#pp-duvod').value)">Uložit</button>
+    <button class="btn ghost" onclick="popModal('${id}')">Zpět</button></div>`);
+}
+async function popUzavrit(id, stav, duvod) {
+  try {
+    await db.collection('poptavky').doc(id).update({ stav, duvod: duvod || '', dalsiDo: '', dalsiCo: '', zmenil: fullName(S.me || {}), zmenilKdy: FV(),
+      hist: firebase.firestore.FieldValue.arrayUnion(popStopa(stav === 'prohrano' ? 'prohráno' + (duvod ? ' — ' + duvod : '') : 'nedělá se')) });
+    closeModal(); toast('Uloženo ✓'); render();
+  } catch (e) { toast('Neuložilo se — ' + dbErrText(e)); }
+}
+/* Vyhrano: z poptavky se stane Stavba. Kontakt na klienta jde do admin-only
+   /kontakty (stejne jako ve formulari stavby) — na stavbu samotnou nepatri. */
+async function popVyhrano(id) {
+  const d = popPrectiFormular();
+  const p = popById(id); if (!p) return;
+  if (!d.jmeno) { toast('Vyplň jméno'); return; }
+  const nazev = d.jmeno + (d.adresa ? ' – ' + d.adresa : '');
+  if (!await potvrd('Vyhráno 🏆\n\nZaložit stavbu „' + nazev + '"' + (p.cn ? ' (' + p.cn + ')' : '') + '?\n\nPřevezme jméno, adresu, číslo CN a typ. Stav bude Příprava — GPS, složku na Disku a harmonogram doplníš ve Stavbách.', 'Založit stavbu')) return;
+  try {
+    const cn = p.cn || await popPridelCN();
+    const ref = await db.collection('projects').add({
+      name: nazev, cn, client: d.jmeno, address: d.adresa, type: d.typ, resp: '', stav: 'Příprava', phase: '',
+      gps: null, driveFolderId: '', handover: '', active: true, milestones: [], createdAt: FV()
+    });
+    if (d.email || d.tel) await db.collection('kontakty').doc(kontaktKlicStavby(ref.id)).set({ email: d.email, tel: d.tel }).catch(() => {});
+    await db.collection('poptavky').doc(id).update({ ...d, cn, stav: 'vyhrano', pid: ref.id, dalsiDo: '', dalsiCo: '', zmenil: fullName(S.me || {}), zmenilKdy: FV(),
+      hist: firebase.firestore.FieldValue.arrayUnion(popStopa('vyhráno — založena stavba')) });
+    closeModal(); toast('Stavba založena ✓'); render();
+  } catch (e) { toast('Neuložilo se — ' + dbErrText(e)); }
+}
+async function popSmazat(id) {
+  const p = popById(id); if (!p) return;
+  if (!await potvrd('Smazat poptávku „' + (p.jmeno || '') + '"?' + (p.cn ? '\n\nČíslo ' + p.cn + ' zůstane vynechané, znovu se nepřidělí.' : '') + '\n\nSmazání nejde vrátit zpět.', 'Smazat')) return;
+  try { await db.collection('poptavky').doc(id).delete(); toast('Poptávka smazána'); render(); }
+  catch (e) { toast('Nesmazalo se — ' + dbErrText(e)); }
+}
+function popUkol(id) {
+  const p = popById(id); if (!p) return;
+  S.ukolPredloha = { title: 'Poptávka ' + (p.jmeno || '') + (p.dalsiCo ? ' – ' + p.dalsiCo : ''), popis: [p.popis, p.adresa, p.tel].filter(Boolean).join('\n') };
+  ukolModal('novy');
+}
+/* Z Denniho reportu: tlacitko „Zalozit poptavku" u e-mailu. */
+function poptavkaZReportu(d) {
+  if (!jsemVedeni() || S.nahled) return;
+  S.popReportKlic = String(d.klic || '').slice(0, 120);
+  popModal('nova', { jmeno: String(d.jmeno || '').slice(0, 120), popis: String(d.popis || '').slice(0, 1500), zdroj: 'Jiné' });
 }
 
 /* ---- Hodinova sazba a jeji historie ----

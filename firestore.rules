@@ -3,11 +3,16 @@
 //  ZÁLOŽNÍ KOPIE pravidel přístupu k databázi (Firestore)
 //
 //  Toto je věrný opis toho, co je nasazené v ostrém provozu.
-//  Ověřeno proti Firebase konzoli 27. 10. 2026 (publikováno z této kopie, otisk 00be29efadba7e40).
+//  Ověřeno proti Firebase konzoli 10. 11. 2026 (publikováno z této kopie, otisk a098eedbdf86d093).
 //  Živá verze: Firebase konzole → Firestore → Rules
 //  Když se změní tam, změň i tady, ať kopie nezastará.
 //
-//  Poslední změna 3. 11. 2026 (víc odpovědných u úkolu, čas termínu):
+//  Poslední změna 10. 11. 2026 (poptávky):
+//  30) /poptavky: evidence poptávek (náhrada listu Evidence v tabulce) —
+//      kontakty klientů, ceny nabídek, čítač čísel CN (_citac). Čte i píše
+//      jen vedení.
+//
+//  Změna 3. 11. 2026 (víc odpovědných u úkolu, čas termínu):
 //  29) /tasks: pole respIds [id…] (respId zůstává jako první z nich) a termCas.
 //      Číst smí i ten, kdo je v respIds (dotaz array-contains); větev (a)
 //      update pro něj platí taky; zadavatel smí měnit respIds a termCas.
@@ -245,6 +250,13 @@ service cloud.firestore {
     }
 
     match /sazby/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // ---- Poptávky (10. 11. 2026) ----
+    // Evidence poptávek: kontakty klientů, ceny nabídek, výsledek. Dokument
+    // _citac drží poslední přidělené pořadí čísla CN v roce. Jen vedení.
+    match /poptavky/{id} {
       allow read, write: if isAdmin();
     }
 
