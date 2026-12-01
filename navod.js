@@ -46,8 +46,9 @@ function navodWorker() {
 
     ${navodKrok('📍', 'Přijdeš na stavbu',
         'Záložka <b>🕐 Dnes</b>. Nahoře vyber stavbu a ťukni <b>📍 ZAPSAT PŘÍCHOD</b>. '
-      + 'Otevře se foťák — vyfoť se. <b>Bez fotky se příchod nezapíše.</b> '
-      + 'Telefon zároveň zkontroluje, že jsi opravdu na té stavbě.')}
+      + 'Otevře se přední kamera — dej <b>obličej do oválu</b> a ťukni <b>📸 Vyfotit</b>. Fotka jde pořídit jen teď z kamery, z galerie ne. '
+      + '<b>Bez fotky a bez polohy se příchod nezapíše.</b> Telefon kontroluje, že jsi opravdu na té stavbě — '
+      + 'musíš mít zapnutou polohu a povolenou kameru i polohu pro Deník. Když to nejde, ozvi se vedení.')}
 
     ${navodKrok('🥪', 'Jdeš na oběd',
         'Ťukni na řádek <b>🥪 Začít pauzu</b> a potvrď. Až se vrátíš do práce, '
@@ -82,7 +83,7 @@ function navodWorker() {
       + 'otevřenou, displej nezhasne, dokud to nedoběhne. Nic se neztratí.')}
 
     ${navodKrok('🏁', 'Odcházíš domů',
-        'Ťukni <b>🏁 ZAPSAT ODCHOD</b>. Znovu se otevře foťák, vyfoť se. Tím máš den hotový.')}
+        'Ťukni <b>🏁 ZAPSAT ODCHOD</b>. Znovu se otevře přední kamera, vyfoť se — obličej do oválu. I odchod chce polohu. Tím máš den hotový.')}
 
     ${navodKrok('🕗', 'Zapomněl jsi odchod',
         'Druhý den nahoře uvidíš <b>Neuzavřený den</b>. Ťukni '

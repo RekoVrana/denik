@@ -6,7 +6,7 @@
 /* Cislo verze: zvednout pri KAZDEM nasazeni. Ukazuje se v hlavicce
    a na prihlasovaci obrazovce, aby slo na telefonu poznat, jestli uz
    dorazila nova verze — bez toho se to nedalo zjistit vubec. */
-const VERZE = '10. 11. 2026 b';   /* MUSI SEDET s obsahem verze.txt — jinak si appka donekonecna hlasi vlastni aktualizaci */
+const VERZE = '1. 12. 2026 a';   /* MUSI SEDET s obsahem verze.txt — jinak si appka donekonecna hlasi vlastni aktualizaci */
 
 'use strict';
 const CFG = window.VRANA_CONFIG;
@@ -6329,10 +6329,36 @@ function gpsPresnostOk(a) {
 function gpsPodezrela(a) {
   return !!a && a.gps > (CFG.gpsTolerance || 100) && gpsPresnostOk(a) && !a.gpsProvereno;
 }
+/* O kolik minut pozdeji zaznam dorazil na server, nez jaky cas nese.
+   Cas pichnuti je z hodin telefonu; createdAt dava server. Velky rozdil
+   znamena bud den bez signalu, nebo prestavene hodiny — pozna to az clovek,
+   ale videt to byt musi. */
+function attZpozdeniMin(a) {
+  if (!a || a.manual || !a.createdAt || !a.createdAt.seconds || !a.date || !a.time) return 0;
+  const t = new Date(a.date + 'T' + (a.time.length < 5 ? '0' + a.time : a.time) + ':00').getTime();
+  return isNaN(t) ? 0 : Math.round((a.createdAt.seconds * 1000 - t) / 60000);
+}
+/* Stitky o puvodu pichnuti do bunky s casem. */
+const FOTO_JEN_KAMERA_OD = '2026-12-02';
+function attPuvodHtml(a) {
+  if (!a || a.manual || (a.akce !== 'Příchod' && a.akce !== 'Odchod')) return '';
+  let h = '';
+  const zp = attZpozdeniMin(a);
+  if (zp > 30) h += `<br><span class="badge b-red" title="Čas je z hodin telefonu, na server záznam dorazil až ${zp >= 120 ? 'o ' + Math.round(zp / 60) + ' h' : 'o ' + zp + ' min'} později. Buď byl telefon bez signálu, nebo měl přestavené hodiny.">⏱ na server až za ${zp >= 120 ? Math.round(zp / 60) + ' h' : zp + ' min'}</span>`;
+  if (a.fotoZdroj === 'kamera') h += `<br><span class="muted" style="font-size:10.5px" title="${esc([a.fotoKamera, a.zarizeni].filter(Boolean).join(' · '))}">📷 živě z kamery</span>`;
+  else if (a.selfie && a.date >= FOTO_JEN_KAMERA_OD) h += '<br><span class="badge b-red" title="Fotka nepřišla z živé kamery — telefon ještě jede na staré verzi Deníku, kde šla nahrát i z galerie.">⚠ stará verze appky</span>';
+  return h;
+}
 /* Jedno misto, kde se kresli bunka "GPS odchylka" — tabulka i nastenka. */
 function gpsBunka(a) {
   const TOL = CFG.gpsTolerance || 100;
-  if (a.gps == null) return '<span class="muted">bez GPS</span>';
+  /* „bez GPS" bylo sede a nenapadne — clovek s vypnutou polohou tak mesic
+     prochazel bez povsimnuti. Kdyz stavba GPS ma a pichnuti z telefonu
+     polohu nenese, je to cervene. Rucni zaznamy vedeni a pauzy polohu nemaji. */
+  if (a.gps == null) {
+    const maBytPoloha = !a.manual && (a.akce === 'Příchod' || a.akce === 'Odchod') && !!((proj(a.pid) || {}).gps);
+    return maBytPoloha ? '<b style="color:var(--red)" title="Stavba má GPS, ale telefon polohu nedal — vypnutá nebo zakázaná poloha.">⚠ bez polohy</b>' : '<span class="muted">bez GPS</span>';
+  }
   const odch = Math.round(a.gps).toLocaleString('cs');
   if (a.gps <= TOL) return `<span class="muted">${odch} m</span>`;
   if (!gpsPresnostOk(a)) return `<span class="muted" title="Telefon polohu jen odhadl (z wifi nebo ze sítě), ne z GPS. Odchylka ${odch} m z toho nic nedokazuje.">poloha nepřesná (±${Math.round(a.gpsPresnost).toLocaleString('cs')} m)</span>`;
@@ -6482,7 +6508,7 @@ function pgOrganizace() {
           <td><span class="uav" style="margin-right:6px">${ini(u)}</span>${jmenoOdkaz(u)}</td>
           <td><span class="badge ${a.akce === 'Příchod' ? 'b-ok' : 'b-int'}">${a.akce}</span></td>
           <td>${esc((proj(a.pid) || {}).name || a.projName || '')}</td>
-          <td>${fmtISO(a.date)} ${a.time}${a.pauza ? `<br><span class="badge b-int" title="Pauzu zadalo ručně vedení — přebíjí pauzu z časovače v mobilu.">🥪 pauza ${a.pauza} min · ručně</span>` : ''}${a.upraveno ? `<br><span class="badge b-wait" title="${esc(a.upraveno.duvod || '')}">✏️ opraveno — ${esc(a.upraveno.kdo || '')}</span>` : ''}${a.zapsal ? `<br><span class="badge b-wait">✍ zapsalo vedení — ${esc(a.zapsal.kdo || '')}</span>` : ''}</td>
+          <td>${fmtISO(a.date)} ${a.time}${a.pauza ? `<br><span class="badge b-int" title="Pauzu zadalo ručně vedení — přebíjí pauzu z časovače v mobilu.">🥪 pauza ${a.pauza} min · ručně</span>` : ''}${a.upraveno ? `<br><span class="badge b-wait" title="${esc(a.upraveno.duvod || '')}">✏️ opraveno — ${esc(a.upraveno.kdo || '')}</span>` : ''}${a.zapsal ? `<br><span class="badge b-wait">✍ zapsalo vedení — ${esc(a.zapsal.kdo || '')}</span>` : ''}${attPuvodHtml(a)}</td>
           <td>${gpsBunka(a)}</td>
           <td>${a.selfie ? `<img src="${a.selfie}" style="width:34px;height:34px;border-radius:50%;object-fit:cover;cursor:pointer" onclick="openPhoto('${a.selfieDriveId || ''}','ověřovací foto — ${esc(a.userName || '')}',this.parentElement)">` : a.manual ? '<span class="badge b-wait">admin</span>' : '<b style="color:var(--red)">chybí</b>'}</td>
           <td style="white-space:nowrap">
@@ -8190,7 +8216,7 @@ function osobaZaznamy(u) {
       <tr><th>Datum a čas</th><th>Činnost</th><th>Na stavbě</th><th>GPS odchylka</th><th>Foto</th><th></th></tr>
       ${rows.map(a => `
       <tr${a.gpsProvereno ? ' style="opacity:.62"' : ''}>
-        <td style="white-space:nowrap">${fmtISO(a.date)} ${a.time}${a.pauza ? `<br><span class="badge b-int">🥪 pauza ${a.pauza} min · ručně</span>` : ''}${a.upraveno ? `<br><span class="badge b-wait" title="${esc(a.upraveno.duvod || '')}">✏️ opraveno — ${esc(a.upraveno.kdo || '')}</span>` : ''}${a.zapsal ? `<br><span class="badge b-wait">✍ zapsalo vedení — ${esc(a.zapsal.kdo || '')}</span>` : ''}${a.schvaleno === false ? '<br><span class="badge b-red">čeká na schválení</span>' : ''}</td>
+        <td style="white-space:nowrap">${fmtISO(a.date)} ${a.time}${a.pauza ? `<br><span class="badge b-int">🥪 pauza ${a.pauza} min · ručně</span>` : ''}${a.upraveno ? `<br><span class="badge b-wait" title="${esc(a.upraveno.duvod || '')}">✏️ opraveno — ${esc(a.upraveno.kdo || '')}</span>` : ''}${a.zapsal ? `<br><span class="badge b-wait">✍ zapsalo vedení — ${esc(a.zapsal.kdo || '')}</span>` : ''}${a.schvaleno === false ? '<br><span class="badge b-red">čeká na schválení</span>' : ''}${attPuvodHtml(a)}</td>
         <td><span class="badge ${a.akce === 'Příchod' ? 'b-ok' : 'b-int'}">${esc(a.akce || '')}</span></td>
         <td>${esc((proj(a.pid) || {}).name || a.projName || '')}</td>
         <td>${gpsBunka(a)}</td>
@@ -10228,87 +10254,107 @@ function viewWorker() {
    se souborem — na iOS je to spolehlivejsi nez webkamera. Na pocitaci ale
    prohlizec pokyn "otevri fotak" ignoruje a nabidne vyber souboru z disku,
    takze tam sahneme po webkamere. */
-function jeDotykove() {
-  return (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+/* OVEROVACI FOTO JEN ZIVE Z KAMERY (Marco 1. 12. 2026).
+   Driv se na telefonu oteviral fotak pres vstup se souborem a na pocitaci
+   se po zruseni webkamery nabidl vyber souboru z disku. Obojim sla
+   podstrcit stara fotka z galerie — a parta toho vyuzivala aspon tak, ze
+   misto obliceje fotila mistnost. Ted:
+   - fotka vznika VYHRADNE ze ziveho obrazu predni kamery (getUserMedia),
+     vyber souboru ani galerie se nenabizi nikde a nikdy;
+   - do obrazu se vypali razitko (kdo, co, kde, kdy), takze stara fotka
+     s dnesnim razitkem podstrcit nejde;
+   - k zaznamu se uklada, ze fotka je z kamery, jak se kamera jmenuje
+     (virtualni kamera se prozradi nazvem) a cas telefonu.
+   Kdo kameru nepovoli, nepichne si — vedeni mu den doplni rucne a v
+   dochazce to zustane videt jako rucni zaznam. */
+let _selfieChyba = '';
+function poriditSelfie(razitko) { return selfieZKamery(razitko || {}); }
+function zarizeniPopis() {
+  const ua = navigator.userAgent || '';
+  const os = (/iPhone|iPad|Android [\d.]+|Windows|Macintosh|Linux/.exec(ua) || ['?'])[0];
+  const pr = (/CriOS|FxiOS|EdgA?|SamsungBrowser|Firefox|Chrome|Safari/.exec(ua) || ['?'])[0];
+  return (os + ' · ' + pr).slice(0, 60);
 }
-function poriditSelfie() {
-  if (jeDotykove()) return selfieZFotaku();
-  /* Na pocitaci nejdriv webkamera. Kdyz nepujde (obsazena jinou aplikaci,
-     zakazany pristup), spadneme na vyber souboru — fotka je porad potreba,
-     jen se vezme odjinud. Zablokovat cloveka u pocitace by bylo horsi. */
-  return selfieZKamery().then(v => v || selfieZFotaku());
+/* Razitko dole pres celou sirku: dva radky bileho pisma na tmavem pruhu. */
+function orazitkujFoto(c, r) {
+  const x = c.getContext('2d');
+  const fs = Math.max(13, Math.round(c.width / 30));
+  /* cas jde na zacatek radku — kdyz se dlouhy nazev stavby nevejde, uriznout se smi on, ne cas */
+  const radky = [[r.kdo, r.akce].filter(Boolean).join(' · '), [r.kdy, r.stavba].filter(Boolean).join(' · ')].filter(Boolean);
+  const vyska = Math.round(fs * 1.45 * radky.length + fs * 0.6);
+  x.fillStyle = 'rgba(12,22,36,.72)'; x.fillRect(0, c.height - vyska, c.width, vyska);
+  x.fillStyle = '#fff'; x.textBaseline = 'top'; x.font = '700 ' + fs + 'px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  radky.forEach((t, i) => {
+    let s = t; while (s.length > 4 && x.measureText(s).width > c.width - fs) s = s.slice(0, -2);
+    x.fillText(s === t ? t : s + '…', Math.round(fs / 2), c.height - vyska + Math.round(fs * 0.35) + i * Math.round(fs * 1.45));
+  });
 }
-function selfieZKamery() {
+function selfieZKamery(razitko) {
+  _selfieChyba = '';
   return new Promise(hotovo => {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return hotovo(null);
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { _selfieChyba = 'nepodporuje'; return hotovo(null); }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false })
       .then(stream => {
         const box = document.createElement('div');
         box.className = 'modal';
+        box.style.zIndex = '130';
         box.innerHTML = `<div class="mbox" style="max-width:420px">
-          <h3>📷 Ověřovací foto</h3>
-          <video id="cam-v" autoplay playsinline muted style="width:100%;border-radius:10px;background:#000"></video>
-          <div class="aprv" style="margin-top:12px">
+          <h3>🤳 Ověřovací foto</h3>
+          <div style="position:relative;border-radius:10px;overflow:hidden;background:#000">
+            <video id="cam-v" autoplay playsinline muted style="width:100%;display:block;transform:scaleX(-1)"></video>
+            <div style="position:absolute;left:50%;top:46%;width:56%;aspect-ratio:3/4;transform:translate(-50%,-50%);border:3px dashed rgba(255,255,255,.85);border-radius:50%;pointer-events:none"></div>
+          </div>
+          <div class="note" style="margin-top:8px">Dej <b>obličej do oválu</b> a vyfoť se. Fotka se pořizuje jen živě z přední kamery — z galerie nahrát nejde. Vedení ji uvidí i s razítkem času a stavby.</div>
+          <div class="aprv" style="margin-top:10px">
             <button class="btn ghost" id="cam-x">Zrušit</button>
-            <button class="btn amber" id="cam-ok">📸 Vyfotit</button>
+            <button class="btn amber" id="cam-ok" disabled>📸 Vyfotit</button>
           </div></div>`;
         document.body.appendChild(box);
-        const v = box.querySelector('#cam-v');
+        const v = box.querySelector('#cam-v'), ok = box.querySelector('#cam-ok');
         v.srcObject = stream;
+        const p = v.play(); if (p && p.catch) p.catch(() => {});
+        /* fotit az kdyz kamera opravdu dava obraz — jinak by vznikl cerny snimek */
+        const pripraven = () => { if (v.videoWidth > 0) ok.disabled = false; };
+        v.addEventListener('loadedmetadata', pripraven); v.addEventListener('playing', pripraven);
+        const stopa = stream.getVideoTracks()[0];
         const konec = vysledek => {
           stream.getTracks().forEach(t => t.stop());
           box.remove();
           hotovo(vysledek);
         };
-        box.querySelector('#cam-x').onclick = () => konec(null);
-        box.querySelector('#cam-ok').onclick = () => {
+        /* kamera odpojena nebo sebrana jinou aplikaci uprostred foceni */
+        if (stopa) stopa.addEventListener('ended', () => { _selfieChyba = 'odpojena'; konec(null); });
+        box.querySelector('#cam-x').onclick = () => { _selfieChyba = 'zruseno'; konec(null); };
+        ok.onclick = () => {
+          if (!v.videoWidth) return;
           const c = document.createElement('canvas');
-          c.width = v.videoWidth || 640;
-          c.height = v.videoHeight || 480;
+          c.width = v.videoWidth; c.height = v.videoHeight;
           c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-          konec({ nahled: scaleJpeg(c, 320, 0.62), plna: scaleJpeg(c, 1280, 0.85) });
+          const ted = new Date();
+          orazitkujFoto(c, { ...razitko, kdy: fmtISO(isoToday()) + ' ' + nowTime() });
+          konec({
+            nahled: scaleJpeg(c, 320, 0.62), plna: scaleJpeg(c, 1280, 0.85),
+            zdroj: 'kamera', kamera: String((stopa && stopa.label) || '').slice(0, 60), cas: ted.getTime()
+          });
         };
       })
-      .catch(() => hotovo(null));
+      .catch(e => { _selfieChyba = (e && e.name) || 'chyba'; hotovo(null); });
   });
 }
-function selfieZFotaku() {
-  return new Promise(hotovo => {
-    if (!window.FileReader) return hotovo(null);
-    const inp = document.createElement('input');
-    inp.type = 'file';
-    inp.setAttribute('accept', 'image/*');
-    /* capture MUSI pres setAttribute — jako vlastnost ji nekdy prohlizec
-       zahodí a pak iOS nabidne i vyber z galerie. Overovaci foto ma byt
-       vzdy cerstve z fotaku. */
-    inp.setAttribute('capture', 'user');
-    inp.style.cssText = 'position:fixed;left:-9999px;opacity:0';
-    document.body.appendChild(inp);
-    let vyrizeno = false, zpracovava = false;
-    const konec = v => { if (vyrizeno) return; vyrizeno = true; try { inp.remove(); } catch (e) {} hotovo(v); };
-    inp.onchange = async () => {
-      const f = inp.files && inp.files[0];
-      if (!f) return konec(null);
-      zpracovava = true;
-      try {
-        const img = await fileToImage(f);
-        /* nahled zustane v databazi (rychly seznam, funguje offline),
-           plna verze putuje na Drive do slozky zakazky */
-        const nahled = scaleJpeg(img, 320, 0.62);
-        const plna = scaleJpeg(img, 1280, 0.85);
-        URL.revokeObjectURL(img.src);
-        konec({ nahled, plna });
-      } catch (e) { konec(null); }
-    };
-    /* Kdyz uzivatel foceni zrusi, onchange se nespusti — poznáme to az podle
-       navratu na stranku. Kratka prodleva, at nepredbehneme zpracovani fotky. */
-    const zpet = () => {
-      window.removeEventListener('focus', zpet);
-      setTimeout(() => { if (!zpracovava) konec(null); }, 1500);
-    };
-    window.addEventListener('focus', zpet);
-    inp.click();
-  });
+/* Co pichnuti nese o puvodu fotky — stejne pro prichod, odchod i prechod. */
+function selfiePuvod(foto) {
+  return { fotoZdroj: (foto && foto.zdroj) || null, fotoKamera: (foto && foto.kamera) || '', casKlient: Date.now(), zarizeni: zarizeniPopis() };
+}
+function selfieChybaText(akce) {
+  const co = 'Bez ověřovacího fota nejde ' + akce.toLowerCase() + ' zapsat.\n\n';
+  if (_selfieChyba === 'zruseno') return co + 'Focení jsi zrušil. Zkus to znovu a vyfoť se.';
+  if (_selfieChyba === 'NotAllowedError' || _selfieChyba === 'SecurityError')
+    return co + 'Deník nemá povolenou kameru. Povol ji v nastavení telefonu (u prohlížeče nebo u aplikace Deník → Fotoaparát) a zkus to znovu.\n\nFotku z galerie nahrát nejde. Když to nepůjde, ozvi se vedení — doplní ti to ručně.';
+  if (_selfieChyba === 'NotFoundError' || _selfieChyba === 'nepodporuje')
+    return co + 'Tohle zařízení nemá kameru, nebo ji prohlížeč neumí použít. Zapiš se z telefonu, nebo se ozvi vedení — doplní ti to ručně.';
+  if (_selfieChyba === 'NotReadableError' || _selfieChyba === 'odpojena')
+    return co + 'Kameru zrovna používá jiná aplikace. Zavři ji a zkus to znovu.';
+  return co + 'Kameru se nepodařilo spustit. Zkus to znovu — a když to nepůjde, ozvi se vedení, doplní ti to ručně.';
 }
 
 /* Ulozi overovaci foto na Drive do slozky zakazky. Kdyz to nevyjde
@@ -10443,7 +10489,7 @@ async function workerCheck(akce) {
 
   /* Foťák spustit HNED (jeste v ramci tuknuti), polohu zjistovat soubezne —
      usetri to par vterin, protoze GPS bezi, zatimco clovek fotí. */
-  const fotoSlib = poriditSelfie();
+  const fotoSlib = poriditSelfie({ kdo: fullName(S.me || {}), akce, stavba: p.name });
   const polohaSlib = (p.gps && navigator.geolocation)
     ? acquirePos().then(pos => ({ pos })).catch(err => ({ err }))
     : Promise.resolve(null);
@@ -10469,6 +10515,7 @@ async function workerCheck(akce) {
          u odchylky se vedeni podiva na mapu, kde clovek byl. Parta o tom vi. */
       poloha: poloha || null,
       selfie: foto ? foto.nahled : null, selfieDriveId: null,
+      ...selfiePuvod(foto),
       manual: false, createdAt: FV()
     }).catch(e => console.warn('zapis dochazky', e));
     if (akce === 'Odchod') await ukoncitPauzu(true);
@@ -10482,9 +10529,7 @@ async function workerCheck(akce) {
     /* Foto je povinne (rozhodnuti 25. 8.). Kdo nepusti foťák, nepichne si —
        proto je hlaska konkretni, at clovek vi, co ma udelat, nez zavola vedeni. */
     if (!selfie) {
-      await oznam('Bez ověřovacího fota nejde ' + akce.toLowerCase() + ' zapsat.\n\n'
-        + 'Zkus to znovu. Když se foťák neotevře, povol aplikaci přístup k fotoaparátu '
-        + 'v nastavení telefonu — a když to nepůjde ani pak, ozvi se vedení, doplní ti to ručně.');
+      await oznam(selfieChybaText(akce));
       S.checking = null; render(); return;
     }
     if (!p.gps) {
@@ -10497,10 +10542,15 @@ async function workerCheck(akce) {
         await save(haversine(r.pos.coords.latitude, r.pos.coords.longitude, p.gps.lat, p.gps.lng), selfie, r.pos.coords.accuracy,
           { lat: +r.pos.coords.latitude.toFixed(6), lng: +r.pos.coords.longitude.toFixed(6) });
       } else {
-        if (!await potvrd(posErrText(r && r.err) + '\n\nZapsat ' + akce.toLowerCase() + ' bez ověření polohy?')) {
-          S.checking = null; render(); return;
-        }
-        await save(null, selfie);
+        /* BEZ POLOHY SE NEPICHA (Marco 1. 12. 2026). Driv stacilo odkliknout
+           „zapsat bez overeni" — a kdo polohu v telefonu vypnul, pichal si
+           tak kazdy den odkudkoli (jeden clovek z party 46 ze 48 zaznamu za
+           mesic, vsichni ostatni 0). Stavba GPS ma, takze poloha je povinna;
+           kdyz ji telefon opravdu nezmeri, den doplni vedeni rucne. */
+        await oznam(posErrText(r && r.err) + '\n\nBez polohy ' + akce.toLowerCase() + ' zapsat nejde.\n\n'
+          + 'Zapni v telefonu polohu a povol ji Deníku (nastavení telefonu → Poloha, a u prohlížeče nebo aplikace Deník → Poloha: povolit). '
+          + 'Pak to zkus znovu, nejlíp u okna.\n\nKdyž to nepůjde, ozvi se vedení — doplní ti to ručně.');
+        S.checking = null; render(); return;
       }
     }
   } catch (e) { toast('Zápis se nepovedl: ' + dbErrText(e)); }
@@ -10610,19 +10660,27 @@ async function workerPrechod() {
   const sm = mojeSmena();
   const zTady = proj(sm.pid), naTam = proj(novePid);
   if (!zTady || !naTam) { toast('Stavba nenalezena'); return; }
-  const fotoSlib = poriditSelfie();          // jeste v ramci tuknuti
   closeModal();
+  const fotoSlib = poriditSelfie({ kdo: fullName(S.me || {}), akce: 'Přechod', stavba: zTady.name + ' → ' + naTam.name });
   S.checking = 'Přechod'; render();
   const selfie = await fotoSlib;             // jedna fotka pro oba zaznamy
-  let pos = null;
-  if (navigator.geolocation) { try { pos = await acquirePos(); } catch (e) {} }
+  /* Prechod je odchod + prichod v jednom — plati pro nej totez co pro ne:
+     bez zive fotky a bez polohy (ma-li stavba GPS) se nezapise. Driv prosel
+     i uplne bez fotky a bez polohy. */
+  if (!selfie) { await oznam(selfieChybaText('Přechod')); S.checking = null; render(); return; }
+  let pos = null, posErr = null;
+  if (navigator.geolocation) { try { pos = await acquirePos(); } catch (e) { posErr = e; } }
+  if (!pos && (zTady.gps || naTam.gps)) {
+    await oznam(posErrText(posErr) + '\n\nBez polohy přechod zapsat nejde.\n\nZapni v telefonu polohu a povol ji Deníku, pak to zkus znovu. Když to nepůjde, ozvi se vedení — doplní ti to ručně.');
+    S.checking = null; render(); return;
+  }
   const odch = (pos && zTady.gps) ? haversine(pos.coords.latitude, pos.coords.longitude, zTady.gps.lat, zTady.gps.lng) : null;
   const prich = (pos && naTam.gps) ? haversine(pos.coords.latitude, pos.coords.longitude, naTam.gps.lat, naTam.gps.lng) : null;
   /* K odchylce se uklada i to, jak presne telefon meril — bez toho neslo
      poznat, jestli je 800 m podvod, nebo poloha odhadnuta z wifi. */
   const presnost = (pos && pos.coords && pos.coords.accuracy != null) ? Math.round(pos.coords.accuracy) : null;
   const spolecne = { userDocId: S.me ? S.me.id : '', userName: fullName(S.me || {}), authUid: S.authUser.uid,
-    date: isoToday(), selfie: selfie ? selfie.nahled : null, selfieDriveId: null, manual: false, gpsPresnost: presnost,
+    date: isoToday(), selfie: selfie ? selfie.nahled : null, selfieDriveId: null, ...selfiePuvod(selfie), manual: false, gpsPresnost: presnost,
     poloha: pos ? { lat: +pos.coords.latitude.toFixed(6), lng: +pos.coords.longitude.toFixed(6) } : null };
   try {
     // ID obou zaznamu vyrobi telefon — prechod tak projde i bez signalu.
